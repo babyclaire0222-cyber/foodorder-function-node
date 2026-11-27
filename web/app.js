@@ -12,6 +12,25 @@ let currentUser = JSON.parse(sessionStorage.getItem('user') || 'null');
 let currentOrderId = sessionStorage.getItem('currentOrderId') || null;
 let isStaff = sessionStorage.getItem('isStaff') === 'true';
 
+// ---- DOM helper ----
+// Builds elements with createElement + textContent, so data from the API
+// (menu names, customer names, order IDs) is never parsed as HTML.
+// Supported keys: class, text, on (event -> handler), any DOM property
+// (value, type, step, min...), and anything else becomes an attribute.
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key === 'on') {
+      for (const [evt, handler] of Object.entries(value)) node.addEventListener(evt, handler);
+    } else if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+}
+
 // ---- PKCE helpers ----
 function base64UrlEncode(buffer) {
   return btoa(String.fromCharCode(...new Uint8Array(buffer)))
@@ -149,21 +168,25 @@ async function loadMenu() {
   const res = await fetch(`${CONFIG.apiBaseUrl}/menu`);
   const { items } = await res.json();
   const grid = document.getElementById('food-grid');
-  grid.innerHTML = items.map(item => `
-    <div class="food-card">
-      <div class="food-image"></div>
-      <div class="food-info">
-        <div class="food-name">${item.name}</div>
-        <div class="food-price">$${item.price.toFixed(2)}</div>
-        <button class="order-btn" onclick="placeOrder('${item.itemId}')">Order Now</button>
-      </div>
-    </div>
-  `).join('');
+  grid.replaceChildren(...items.map(item =>
+    el('div', { class: 'food-card' },
+      el('div', { class: 'food-image' }),
+      el('div', { class: 'food-info' },
+        el('div', { class: 'food-name', text: item.name }),
+        el('div', { class: 'food-price', text: `$${item.price.toFixed(2)}` }),
+        el('button', {
+          class: 'order-btn',
+          text: 'Order Now',
+          on: { click: () => placeOrder(item.itemId) }
+        })
+      )
+    )
+  ));
 }
 
 async function placeOrder(itemId) {
   const statusEl = document.getElementById('status-display');
-  statusEl.innerHTML = 'Placing order...';
+  statusEl.textContent = 'Placing order...';
   try {
     const res = await authedFetch('/orders', {
       method: 'POST',
@@ -185,11 +208,18 @@ async function placeOrder(itemId) {
 function renderOrderStatus(orderId, status, total) {
   const statusEl = document.getElementById('status-display');
   const totalText = typeof total === 'number' ? ` — total $${total.toFixed(2)}` : '';
-  let html = `Order ${orderId}: ${status}${totalText}`;
+  const nodes = [document.createTextNode(`Order ${orderId}: ${status}${totalText}`)];
   if (status === 'ready') {
-    html += ` <button class="btn" onclick="acknowledgeOrder('${orderId}')">Acknowledge Receipt</button>`;
+    nodes.push(
+      document.createTextNode(' '),
+      el('button', {
+        class: 'btn',
+        text: 'Acknowledge Receipt',
+        on: { click: () => acknowledgeOrder(orderId) }
+      })
+    );
   }
-  statusEl.innerHTML = html;
+  statusEl.replaceChildren(...nodes);
 }
 
 async function refreshMyOrderStatus() {
@@ -198,7 +228,7 @@ async function refreshMyOrderStatus() {
     return;
   }
   try {
-    const res = await authedFetch(`/orders/${currentOrderId}`);
+    const res = await authedFetch(`/orders/${encodeURIComponent(currentOrderId)}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to check order status');
     renderOrderStatus(data.orderId, data.status, data.total);
@@ -209,7 +239,7 @@ async function refreshMyOrderStatus() {
 
 async function acknowledgeOrder(orderId) {
   try {
-    const res = await authedFetch(`/orders/${orderId}/acknowledge`, { method: 'PATCH' });
+    const res = await authedFetch(`/orders/${encodeURIComponent(orderId)}/acknowledge`, { method: 'PATCH' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to acknowledge order');
     renderOrderStatus(data.orderId, data.status);
@@ -224,18 +254,26 @@ async function loadStallMenu() {
   const res = await fetch(`${CONFIG.apiBaseUrl}/menu`);
   const { items } = await res.json();
   const list = document.getElementById('stall-menu-list');
-  list.innerHTML = items.map(item => `
-    <div class="stall-menu-row" data-item-id="${item.itemId}">
-      <input type="text" value="${item.name}" class="menu-name-input" />
-      <input type="number" step="0.01" min="0.01" value="${item.price}" class="menu-price-input" />
-      <button class="btn" onclick="saveStallMenuItem('${item.itemId}')">Save</button>
-      <button class="btn btn-secondary" onclick="deleteStallMenuItem('${item.itemId}')">Delete</button>
-    </div>
-  `).join('');
+  list.replaceChildren(...items.map(item => {
+    const row = el('div', { class: 'stall-menu-row', 'data-item-id': item.itemId },
+      el('input', { type: 'text', class: 'menu-name-input', value: item.name }),
+      el('input', { type: 'number', step: '0.01', min: '0.01', class: 'menu-price-input', value: String(item.price) }),
+      el('button', {
+        class: 'btn',
+        text: 'Save',
+        on: { click: () => saveStallMenuItem(item.itemId, row) }
+      }),
+      el('button', {
+        class: 'btn btn-secondary',
+        text: 'Delete',
+        on: { click: () => deleteStallMenuItem(item.itemId) }
+      })
+    );
+    return row;
+  }));
 }
 
-async function saveStallMenuItem(itemId) {
-  const row = document.querySelector(`.stall-menu-row[data-item-id="${itemId}"]`);
+async function saveStallMenuItem(itemId, row) {
   const name = row.querySelector('.menu-name-input').value;
   const price = row.querySelector('.menu-price-input').value;
   try {
@@ -256,7 +294,7 @@ async function saveStallMenuItem(itemId) {
 async function deleteStallMenuItem(itemId) {
   if (!confirm('Delete this menu item?')) return;
   try {
-    const res = await authedFetch(`/stall/menu/${itemId}`, { method: 'DELETE' });
+    const res = await authedFetch(`/stall/menu/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to delete item');
     await loadStallMenu();
@@ -296,28 +334,35 @@ const NEXT_STATUS_OPTIONS = {
 async function loadStallOrders() {
   const statusFilter = document.getElementById('stall-status-filter')?.value || '';
   try {
-    const res = await authedFetch(`/stall/orders${statusFilter ? `?status=${statusFilter}` : ''}`);
+    const res = await authedFetch(`/stall/orders${statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : ''}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to load orders');
 
     const list = document.getElementById('stall-orders-list');
     if (!data.orders.length) {
-      list.innerHTML = '<p>No orders to show.</p>';
+      list.replaceChildren(el('p', { text: 'No orders to show.' }));
       return;
     }
-    list.innerHTML = data.orders.map(order => {
+    list.replaceChildren(...data.orders.map(order => {
       const nextOptions = NEXT_STATUS_OPTIONS[order.status] || [];
       const controls = nextOptions.length
-        ? nextOptions.map(s => `<button class="btn" onclick="setOrderStatus('${order.id}', '${s}')">${s}</button>`).join(' ')
-        : '<em>final</em>';
-      return `
-        <div class="stall-order-row">
-          <strong>${order.id}</strong> — ${order.foodItem} x${order.quantity} — $${order.total.toFixed(2)}
-          <br>${order.customerName} (${order.customerEmail})
-          <br>Status: <strong>${order.status}</strong> ${controls}
-        </div>
-      `;
-    }).join('');
+        ? nextOptions.flatMap((s, i) => [
+            ...(i > 0 ? [' '] : []),
+            el('button', { class: 'btn', text: s, on: { click: () => setOrderStatus(order.id, s) } })
+          ])
+        : [el('em', { text: 'final' })];
+      return el('div', { class: 'stall-order-row' },
+        el('strong', { text: order.id }),
+        ` — ${order.foodItem} x${order.quantity} — $${order.total.toFixed(2)}`,
+        el('br'),
+        `${order.customerName} (${order.customerEmail})`,
+        el('br'),
+        'Status: ',
+        el('strong', { text: order.status }),
+        ' ',
+        ...controls
+      );
+    }));
   } catch (err) {
     document.getElementById('stall-orders-list').textContent = `Failed to load orders: ${err.message}`;
   }
@@ -325,7 +370,7 @@ async function loadStallOrders() {
 
 async function setOrderStatus(orderId, status) {
   try {
-    const res = await authedFetch(`/stall/orders/${orderId}/status`, {
+    const res = await authedFetch(`/stall/orders/${encodeURIComponent(orderId)}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status })
