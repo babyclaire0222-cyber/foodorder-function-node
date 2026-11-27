@@ -1,9 +1,8 @@
 name: Azure Static Web Apps CI/CD
 
+# Automatic deploys on push were removed: the Azure subscription has expired.
+# Pull request previews are left on, but they need a live Static Web App to deploy to.
 on:
-  push:
-    branches:
-      - main
   pull_request:
     types: [opened, synchronize, reopened, closed]
     branches:
