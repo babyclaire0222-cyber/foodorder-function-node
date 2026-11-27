@@ -1,9 +1,8 @@
 name: Build and deploy Node.js project to Azure Function App
 
+# Automatic deploys on push were removed: the Azure subscription has expired.
+# Run this workflow manually (Actions tab > Run workflow) if the subscription is restored.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 env:

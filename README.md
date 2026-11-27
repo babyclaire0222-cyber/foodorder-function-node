@@ -8,6 +8,11 @@ from the original app, and why, is in `CHANGES.md`.
 [Well-Architected review](docs/WELL-ARCHITECTED.md) · [Disaster recovery](docs/DR.md) ·
 [AWS mapping](docs/AWS-MAPPING.md)
 
+> **Status: reference implementation.** The hosted Azure demo has been retired because the
+> Azure subscription expired, so the live API and staff dashboard are no longer running. The code
+> and architecture docs remain here to show how the system is designed. The deploy workflow only
+> runs manually.
+
 ## Architecture
 
 ```
